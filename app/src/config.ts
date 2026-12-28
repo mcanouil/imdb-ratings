@@ -4,7 +4,8 @@ export const GATEWAY_BASE = "https://api.canouil.dev";
 // Repo the commit lands in (for display links only; the gateway owns the write).
 export const REPO_URL = "https://github.com/mcanouil/imdb-ratings";
 
-// Only this GitHub login may see the app and commit.
+// Only this GitHub login may see the app and commit. The gateway enforces it
+// at sign-in; the app only shows the name.
 export const OWNER_LOGIN = "mcanouil";
 
 // Known theatre codes used in data/theatres.csv. Editable in the UI; not frozen.

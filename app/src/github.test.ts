@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { buildRow, commit, SessionExpiredError } from "./github";
+import { buildRow, commit } from "./github";
+import { SessionExpiredError } from "./util";
 import type { TicketFields } from "./parseTicket";
 
 afterEach(() => {
@@ -50,7 +51,7 @@ describe("buildRow", () => {
 });
 
 describe("commit session handling", () => {
-  it("raises SessionExpiredError when the gateway refuses the token", async () => {
+  it("raises SessionExpiredError when the gateway has no session", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -60,7 +61,19 @@ describe("commit session handling", () => {
       } as Response),
     );
 
-    await expect(commit("tok", "a,b,c")).rejects.toBeInstanceOf(SessionExpiredError);
+    await expect(commit("a,b,c")).rejects.toBeInstanceOf(SessionExpiredError);
+  });
+
+  it("sends the session cookie and no Authorization header", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, json: async () => ({ html_url: null, verified: true }) } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    await commit("a,b,c");
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.credentials).toBe("include");
+    expect(JSON.stringify(init.headers)).not.toContain("Authorization");
   });
 
   it("raises an ordinary error for other failures", async () => {
@@ -73,6 +86,6 @@ describe("commit session handling", () => {
       } as Response),
     );
 
-    await expect(commit("tok", "a,b,c")).rejects.not.toBeInstanceOf(SessionExpiredError);
+    await expect(commit("a,b,c")).rejects.not.toBeInstanceOf(SessionExpiredError);
   });
 });
