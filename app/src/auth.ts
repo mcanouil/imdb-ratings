@@ -18,7 +18,7 @@ function isSessionInfo(value: unknown): value is SessionInfo {
   return typeof info?.login === "string" && typeof info.expiresAt === "number";
 }
 
-export type SessionCheck = "signedIn" | "signedOut" | "unreachable";
+type SessionCheck = "signedIn" | "signedOut" | "unreachable";
 
 /**
  * Ask the gateway whether this browser has a live session.
@@ -67,7 +67,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * Poll the gateway until the user authorises the device.
  * The gateway then starts the session and sets its cookie on the answer.
  */
-export async function pollForToken(device: DeviceCode): Promise<void> {
+export async function pollForSession(device: DeviceCode): Promise<void> {
   let intervalMs = (device.interval || 5) * 1000;
   const deadline = Date.now() + device.expires_in * 1000;
 

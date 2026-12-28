@@ -35,3 +35,15 @@ export function isHttpsUrl(value: string): boolean {
     return false;
   }
 }
+
+/**
+ * Raised when the gateway reports no live session.
+ * The gateway ends a session seven days after sign-in, so this
+ * is a routine outcome rather than a fault, and the app returns to the gate.
+ */
+export class SessionExpiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionExpiredError";
+  }
+}

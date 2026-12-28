@@ -1,6 +1,6 @@
 import { GATEWAY_BASE } from "./config";
 import type { TicketFields } from "./parseTicket";
-import { fetchOrThrow } from "./util";
+import { fetchOrThrow, SessionExpiredError } from "./util";
 
 export interface CommitResult {
   html_url: string | null;
@@ -22,18 +22,6 @@ export function buildRow(fields: TicketFields, imdbId: string): string {
   // suggestion payload cannot smuggle a comma or newline (extra columns / rows).
   const id = imdbId.match(/^tt\d+/)?.[0] ?? "";
   return `${date} ${time},${room},${theatre},${id}`;
-}
-
-/**
- * Raised when the gateway reports no live session.
- * The gateway ends a session seven days after sign-in, so this
- * is a routine outcome rather than a fault, and the app returns to the gate.
- */
-export class SessionExpiredError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SessionExpiredError";
-  }
 }
 
 /**

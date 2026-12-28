@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkSession, endSession, pollForToken, startDeviceFlow, type DeviceCode } from "./auth";
+import { checkSession, endSession, pollForSession, startDeviceFlow, type DeviceCode } from "./auth";
 
 function response(status: number, body: unknown = {}): Response {
   return { status, ok: status >= 200 && status < 300, json: async () => body } as unknown as Response;
@@ -90,13 +90,13 @@ describe("startDeviceFlow", () => {
   });
 });
 
-describe("pollForToken", () => {
+describe("pollForSession", () => {
   it("keeps polling while GitHub waits, and stores nothing on the device", async () => {
     fetchMock()
       .mockResolvedValueOnce(response(200, { error: "authorization_pending" }))
       .mockResolvedValueOnce(response(200, { login: "mcanouil", expiresAt: Date.now() + 60_000 }));
 
-    await pollForToken(device);
+    await pollForSession(device);
 
     expect(fetchMock()).toHaveBeenCalledTimes(2);
     expect(lastCall()[1].credentials).toBe("include");
@@ -105,12 +105,12 @@ describe("pollForToken", () => {
 
   it("says the account is not authorised when the gateway refuses it", async () => {
     fetchMock().mockResolvedValue(response(403, { error: "not_authorised" }));
-    await expect(pollForToken(device)).rejects.toThrow("This account is not authorised.");
+    await expect(pollForSession(device)).rejects.toThrow("This account is not authorised.");
   });
 
   it("reports any other refusal by name", async () => {
     fetchMock().mockResolvedValue(response(200, { error: "access_denied" }));
-    await expect(pollForToken(device)).rejects.toThrow("Authorisation failed: access_denied.");
+    await expect(pollForSession(device)).rejects.toThrow("Authorisation failed: access_denied.");
   });
 });
 

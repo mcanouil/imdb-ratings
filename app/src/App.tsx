@@ -3,10 +3,10 @@ import { OWNER_LOGIN, REPO_URL, THEATRE_CODES } from "./config";
 import { CameraCapture } from "./CameraCapture";
 import { parseTicket, type TicketFields } from "./parseTicket";
 import { searchImdb, type ImdbSuggestion } from "./imdb";
-import { buildRow, commit, SessionExpiredError, type CommitResult } from "./github";
-import { checkSession, endSession, pollForToken, startDeviceFlow, type DeviceCode } from "./auth";
+import { buildRow, commit, type CommitResult } from "./github";
+import { checkSession, endSession, pollForSession, startDeviceFlow, type DeviceCode } from "./auth";
 import { usePullToRefresh } from "./usePullToRefresh";
-import { errorMessage } from "./util";
+import { errorMessage, SessionExpiredError } from "./util";
 
 type Step = "capture" | "confirm" | "pick" | "review" | "done";
 
@@ -65,7 +65,7 @@ function AuthGate({ children }: { children: (signedIn: boolean, logout: () => vo
     try {
       const dev = await startDeviceFlow();
       setDevice(dev);
-      await pollForToken(dev);
+      await pollForSession(dev);
       setDevice(null);
       setStatus("authed");
     } catch (e) {
@@ -88,12 +88,11 @@ function AuthGate({ children }: { children: (signedIn: boolean, logout: () => vo
     });
   };
 
-  if (status === "authed") return children(true, logout);
-
-  // Local dev (vite dev server) skips the login wall so the UI is reachable without
-  // GitHub. The commit flow stays gated on a session (see ReviewStep), so this
-  // can browse every step but cannot write.
-  if (import.meta.env.DEV && status === "locked") return children(false, logout);
+  // Local dev (vite dev server) skips the login wall so the layout is reachable
+  // without GitHub. Search and commit still need a session.
+  if (status === "authed" || (import.meta.env.DEV && status === "locked")) {
+    return children(status === "authed", logout);
+  }
 
   return (
     <main className="app app--center">
@@ -143,6 +142,16 @@ function Scanner({ signedIn, onLogout }: { signedIn: boolean; onLogout: () => vo
   const [committed, setCommitted] = useState<{ row: string; result: CommitResult } | null>(null);
   const [error, setError] = useState("");
   const mainRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * Report a failed gateway call.
+   * A session that the gateway ended returns to the gate. Without a session,
+   * which only local dev allows, the message is shown instead.
+   */
+  const fail = (e: unknown) => {
+    if (e instanceof SessionExpiredError && signedIn) onLogout();
+    else setError(errorMessage(e));
+  };
 
   const reset = () => {
     setStep("capture");
@@ -209,8 +218,7 @@ function Scanner({ signedIn, onLogout }: { signedIn: boolean; onLogout: () => vo
               setSuggestions(found);
               setStep("pick");
             } catch (e) {
-              if (e instanceof SessionExpiredError) return onLogout();
-              setError(errorMessage(e));
+              fail(e);
             }
           }}
         />
@@ -222,7 +230,7 @@ function Scanner({ signedIn, onLogout }: { signedIn: boolean; onLogout: () => vo
           suggestions={suggestions}
           onResearch={setSuggestions}
           onError={setError}
-          onSessionExpired={onLogout}
+          onFail={fail}
           onBack={() => setStep("confirm")}
           onSelect={(id) => {
             setImdbId(id);
@@ -237,7 +245,7 @@ function Scanner({ signedIn, onLogout }: { signedIn: boolean; onLogout: () => vo
           row={buildRow(fields, imdbId)}
           onBack={() => setStep("pick")}
           onError={setError}
-          onSessionExpired={onLogout}
+          onFail={fail}
           onCommitted={(row, result) => {
             setCommitted({ row, result });
             setStep("done");
@@ -348,7 +356,7 @@ function PickStep({
   onResearch,
   onSelect,
   onError,
-  onSessionExpired,
+  onFail,
   onBack,
 }: {
   initialQuery: string;
@@ -356,7 +364,7 @@ function PickStep({
   onResearch: (s: ImdbSuggestion[]) => void;
   onSelect: (id: string) => void;
   onError: (m: string) => void;
-  onSessionExpired: () => void;
+  onFail: (e: unknown) => void;
   onBack: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -368,8 +376,7 @@ function PickStep({
     try {
       onResearch(await searchImdb(query));
     } catch (e) {
-      if (e instanceof SessionExpiredError) return onSessionExpired();
-      onError(errorMessage(e));
+      onFail(e);
     } finally {
       setBusy(false);
     }
@@ -415,14 +422,14 @@ function ReviewStep({
   onCommitted,
   onError,
   onBack,
-  onSessionExpired,
+  onFail,
 }: {
   signedIn: boolean;
   row: string;
   onCommitted: (row: string, result: CommitResult) => void;
   onError: (m: string) => void;
   onBack: () => void;
-  onSessionExpired: () => void;
+  onFail: (e: unknown) => void;
 }) {
   const [busy, setBusy] = useState(false);
 
@@ -433,13 +440,7 @@ function ReviewStep({
       const result = await commit(row);
       onCommitted(row, result);
     } catch (e) {
-      if (e instanceof SessionExpiredError) {
-        // The server ended the session. Returning to the gate is the only
-        // useful action, and the sign-out path already does the rest.
-        onSessionExpired();
-        return;
-      }
-      onError(errorMessage(e));
+      onFail(e);
     } finally {
       setBusy(false);
     }

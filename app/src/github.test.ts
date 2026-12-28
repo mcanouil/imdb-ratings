@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { buildRow, commit, SessionExpiredError } from "./github";
+import { buildRow, commit } from "./github";
+import { SessionExpiredError } from "./util";
 import type { TicketFields } from "./parseTicket";
 
 afterEach(() => {

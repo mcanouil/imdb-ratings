@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionExpiredError } from "./github";
 import { buildQuery, searchImdb } from "./imdb";
+import { SessionExpiredError } from "./util";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,6 +58,18 @@ describe("searchImdb", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.canouil.dev/imdb/suggest?q=the+matrix+reloaded");
     expect(init.credentials).toBe("include");
+  });
+
+  it("drops fields of the wrong type instead of passing them to the page", async () => {
+    stubFetch(200, { d: [{ id: "tt2", l: "Dune", y: { a: 1 }, q: ["x"], s: 7, i: { imageUrl: 3 } }] });
+    await expect(searchImdb("dune")).resolves.toEqual([
+      { id: "tt2", title: "Dune", year: undefined, type: undefined, cast: undefined, poster: undefined },
+    ]);
+  });
+
+  it("gives up with a readable error when the gateway does not answer in time", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("timed out", "TimeoutError")));
+    await expect(searchImdb("dune")).rejects.toThrow("IMDb suggestion request timed out");
   });
 
   it("does not call the gateway for a blank title", async () => {
