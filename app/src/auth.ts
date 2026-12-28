@@ -1,5 +1,5 @@
 import { GATEWAY_BASE, OWNER_LOGIN } from "./config";
-import { fetchOrThrow } from "./util";
+import { fetchOrThrow, isHttpsUrl } from "./util";
 
 // Persisted across app close/open so the session survives reopening.
 // The GitHub App issues tokens that do not expire.
@@ -139,7 +139,13 @@ export async function startDeviceFlow(): Promise<DeviceCode> {
     headers: { "Content-Type": "application/json" },
   });
   if (!res.ok) throw new Error(`Device-code request failed (HTTP ${res.status}).`);
-  return (await res.json()) as DeviceCode;
+  const device = (await res.json()) as DeviceCode;
+  // The address becomes a link target, so refuse any scheme but https here,
+  // where the response enters the app.
+  if (!isHttpsUrl(device.verification_uri)) {
+    throw new Error("The device-code response has no https verification address.");
+  }
+  return device;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

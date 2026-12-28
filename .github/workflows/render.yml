@@ -23,16 +23,11 @@ jobs:
   render:
     runs-on: ubuntu-latest
     steps:
-      - name: Get the token
-        id: token
-        uses: mcanouil/release-actions/token@v1
-        with:
-          app-id: ${{ vars.APP_ID }}
-          app-key: ${{ secrets.APP_KEY }}
-
+      # No credentials stay on disk while the R packages install and the script
+      # runs. The App token is minted after that, for the landing step only.
       - uses: actions/checkout@v7
         with:
-          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
 
       - name: Install fonts
         shell: bash
@@ -43,7 +38,7 @@ jobs:
           sudo fc-cache -f
 
       - name: Setup R and Install Dependencies
-        uses: r-lib/setup-rig@v1
+        uses: r-lib/setup-rig@279aff07eb5835be35a05bf3bbd323c6b6129d0a # v1
 
       - name: Sync R project
         run: rig proj sync --no-install-self
@@ -52,8 +47,16 @@ jobs:
         shell: bash
         run: Rscript scripts/imdb-ratings.r
 
+      - name: Get the token
+        id: token
+        uses: mcanouil/release-actions/token@a4dcdc3631e588263cfcb88a69f083885e295a5c # v1.8.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          app-key: ${{ secrets.APP_KEY }}
+          require-app: true
+
       - name: Land the figures
-        uses: mcanouil/release-actions/land@v1
+        uses: mcanouil/release-actions/land@a4dcdc3631e588263cfcb88a69f083885e295a5c # v1.8.0
         with:
           mode: pull-request
           files: media

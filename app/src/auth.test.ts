@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkOwner, endSession, getValidToken, SESSION_MAX_MS, sessionFromResponse } from "./auth";
+import { checkOwner, endSession, getValidToken, SESSION_MAX_MS, sessionFromResponse, startDeviceFlow } from "./auth";
 
 function response(status: number, body: unknown = {}, headers: Record<string, string> = {}): Response {
   return {
@@ -170,5 +170,25 @@ describe("endSession", () => {
   it("does not call the gateway when there is no session to end", async () => {
     await expect(endSession()).resolves.toBe(true);
     expect(fetchMock()).not.toHaveBeenCalled();
+  });
+});
+
+describe("startDeviceFlow", () => {
+  const device = { device_code: "d", user_code: "ABCD-1234", expires_in: 900, interval: 5 };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("returns the device code when the verification address is https", async () => {
+    const body = { ...device, verification_uri: "https://github.com/login/device" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => body } as Response));
+    await expect(startDeviceFlow()).resolves.toEqual(body);
+  });
+
+  it("refuses a verification address that is not https", async () => {
+    const body = { ...device, verification_uri: "javascript:alert(1)" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => body } as Response));
+    await expect(startDeviceFlow()).rejects.toThrow("no https verification address");
   });
 });
