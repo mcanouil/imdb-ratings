@@ -9,9 +9,8 @@ on:
 
 name: Pages
 
-# Each job states what it needs beyond this.
-permissions:
-  contents: read
+# Each job lists every permission it has.
+permissions: {}
 
 concurrency:
   group: pages

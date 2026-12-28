@@ -6,7 +6,7 @@ import { searchImdb, type ImdbSuggestion } from "./imdb";
 import { buildRow, commit, SessionExpiredError, type CommitResult } from "./github";
 import { checkOwner, endSession, getValidToken, pollForToken, startDeviceFlow, type DeviceCode } from "./auth";
 import { usePullToRefresh } from "./usePullToRefresh";
-import { errorMessage, isHttpsUrl } from "./util";
+import { errorMessage } from "./util";
 
 type Step = "capture" | "confirm" | "pick" | "review" | "done";
 
@@ -143,13 +143,9 @@ function AuthGate({ children }: { children: (token: string, logout: () => void) 
               <div className="device">
                 <p>
                   Open{" "}
-                  {isHttpsUrl(device.verification_uri) ? (
-                    <a href={device.verification_uri} target="_blank" rel="noreferrer">
-                      {device.verification_uri}
-                    </a>
-                  ) : (
-                    <strong>{device.verification_uri}</strong>
-                  )}{" "}
+                  <a href={device.verification_uri} target="_blank" rel="noreferrer">
+                    {device.verification_uri}
+                  </a>{" "}
                   and enter this code:
                 </p>
                 <p className="user-code">{device.user_code}</p>
