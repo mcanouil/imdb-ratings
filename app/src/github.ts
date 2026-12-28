@@ -25,8 +25,8 @@ export function buildRow(fields: TicketFields, imdbId: string): string {
 }
 
 /**
- * Raised when the gateway refuses the token.
- * The gateway ends a session seven days after it first sees its token, so this
+ * Raised when the gateway reports no live session.
+ * The gateway ends a session seven days after sign-in, so this
  * is a routine outcome rather than a fault, and the app returns to the gate.
  */
 export class SessionExpiredError extends Error {
@@ -37,14 +37,16 @@ export class SessionExpiredError extends Error {
 }
 
 /**
- * Commit the row via the gateway, which mints a repo-scoped GitHub App
- * installation token so the commit is GitHub-signed (Verified). The user's
- * device-flow token is sent only as an identity gate.
+ * Commit the row via the gateway.
+ * The gateway commits with the GitHub token of the session, so GitHub signs
+ * the commit (Verified) and attributes it to the owner. The browser sends only
+ * the session cookie.
  */
-export async function commit(userToken: string, row: string): Promise<CommitResult> {
+export async function commit(row: string): Promise<CommitResult> {
   const res = await fetchOrThrow(`${GATEWAY_BASE}/github/commit`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${userToken}` },
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ row }),
   });
   if (!res.ok) {

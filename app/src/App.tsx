@@ -4,7 +4,7 @@ import { CameraCapture } from "./CameraCapture";
 import { parseTicket, type TicketFields } from "./parseTicket";
 import { searchImdb, type ImdbSuggestion } from "./imdb";
 import { buildRow, commit, SessionExpiredError, type CommitResult } from "./github";
-import { checkOwner, endSession, getValidToken, pollForToken, startDeviceFlow, type DeviceCode } from "./auth";
+import { checkSession, endSession, pollForToken, startDeviceFlow, type DeviceCode } from "./auth";
 import { usePullToRefresh } from "./usePullToRefresh";
 import { errorMessage } from "./util";
 
@@ -17,7 +17,7 @@ export function App() {
   return (
     <>
       <PullIndicator distance={distance} threshold={threshold} refreshing={refreshing} />
-      <AuthGate>{(token, logout) => <Scanner token={token} onLogout={logout} />}</AuthGate>
+      <AuthGate>{(signedIn, logout) => <Scanner signedIn={signedIn} onLogout={logout} />}</AuthGate>
     </>
   );
 }
@@ -36,48 +36,24 @@ function PullIndicator({ distance, threshold, refreshing }: { distance: number; 
 }
 
 /** Front door: nothing renders until a device-flow login resolves to the repo owner. */
-function AuthGate({ children }: { children: (token: string, logout: () => void) => ReactNode }) {
-  const [token, setToken] = useState<string | null>(null);
+function AuthGate({ children }: { children: (signedIn: boolean, logout: () => void) => ReactNode }) {
   const [status, setStatus] = useState<"checking" | "locked" | "authed">("checking");
   const [device, setDevice] = useState<DeviceCode | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // Verify a token belongs to the owner, then either unlock or reject (used by both paths).
-  const acceptToken = async (t: string): Promise<void> => {
-    const result = await checkOwner(t);
-    if (result === "owner") {
-      setToken(t);
-      setStatus("authed");
-      return;
-    }
-    if (result === "denied") {
-      void endSession();
-      setStatus("locked");
-      setError("This account is not authorised.");
-      return;
-    }
-    if (result === "expired") {
-      void endSession();
-      setStatus("locked");
-      setError("Your session has ended. Sign in again.");
-      return;
-    }
-    // Unreachable: keep the stored token so the next launch can use it.
-    // A network failure must never end a valid session.
-    setStatus("locked");
-    setError("GitHub could not be reached. Check your connection and try again.");
-  };
-
-  // On load: restore (and refresh if needed) the persisted session, then verify ownership.
+  // On load: ask the gateway whether this browser already has a session.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const stored = await getValidToken();
+    void checkSession().then((result) => {
       if (cancelled) return;
-      if (stored) await acceptToken(stored);
-      else setStatus("locked");
-    })();
+      if (result === "signedIn") {
+        setStatus("authed");
+        return;
+      }
+      setStatus("locked");
+      if (result === "unreachable") setError("The server could not be reached. Check your connection and try again.");
+    });
     return () => {
       cancelled = true;
     };
@@ -89,9 +65,9 @@ function AuthGate({ children }: { children: (token: string, logout: () => void) 
     try {
       const dev = await startDeviceFlow();
       setDevice(dev);
-      const t = await pollForToken(dev);
+      await pollForToken(dev);
       setDevice(null);
-      await acceptToken(t);
+      setStatus("authed");
     } catch (e) {
       setError(errorMessage(e));
       setDevice(null);
@@ -101,24 +77,23 @@ function AuthGate({ children }: { children: (token: string, logout: () => void) 
   };
 
   const logout = () => {
-    setToken(null);
     setStatus("locked");
     setError("");
-    void endSession().then((revoked) => {
-      if (!revoked) {
+    void endSession().then((ended) => {
+      if (!ended) {
         setError(
-          "Signed out on this device. GitHub could not be reached, so the token was not revoked. Revoke it from your GitHub settings if this device is not yours.",
+          "The server could not be reached, so the session stays open in this browser until it expires. Sign in and sign out again when you are online if this device is not yours.",
         );
       }
     });
   };
 
-  if (status === "authed" && token) return children(token, logout);
+  if (status === "authed") return children(true, logout);
 
   // Local dev (vite dev server) skips the login wall so the UI is reachable without
-  // GitHub. The commit flow stays gated on a real token (see ReviewStep), so an empty
-  // token here can browse every step but cannot write.
-  if (import.meta.env.DEV && status === "locked") return children("", logout);
+  // GitHub. The commit flow stays gated on a session (see ReviewStep), so this
+  // can browse every step but cannot write.
+  if (import.meta.env.DEV && status === "locked") return children(false, logout);
 
   return (
     <main className="app app--center">
@@ -159,7 +134,7 @@ function AuthGate({ children }: { children: (token: string, logout: () => void) 
   );
 }
 
-function Scanner({ token, onLogout }: { token: string; onLogout: () => void }) {
+function Scanner({ signedIn, onLogout }: { signedIn: boolean; onLogout: () => void }) {
   const [step, setStep] = useState<Step>("capture");
   const [fields, setFields] = useState<TicketFields>(EMPTY);
   const [imageUrl, setImageUrl] = useState("");
@@ -234,6 +209,7 @@ function Scanner({ token, onLogout }: { token: string; onLogout: () => void }) {
               setSuggestions(found);
               setStep("pick");
             } catch (e) {
+              if (e instanceof SessionExpiredError) return onLogout();
               setError(errorMessage(e));
             }
           }}
@@ -246,6 +222,7 @@ function Scanner({ token, onLogout }: { token: string; onLogout: () => void }) {
           suggestions={suggestions}
           onResearch={setSuggestions}
           onError={setError}
+          onSessionExpired={onLogout}
           onBack={() => setStep("confirm")}
           onSelect={(id) => {
             setImdbId(id);
@@ -256,7 +233,7 @@ function Scanner({ token, onLogout }: { token: string; onLogout: () => void }) {
 
       {step === "review" && (
         <ReviewStep
-          token={token}
+          signedIn={signedIn}
           row={buildRow(fields, imdbId)}
           onBack={() => setStep("pick")}
           onError={setError}
@@ -371,6 +348,7 @@ function PickStep({
   onResearch,
   onSelect,
   onError,
+  onSessionExpired,
   onBack,
 }: {
   initialQuery: string;
@@ -378,6 +356,7 @@ function PickStep({
   onResearch: (s: ImdbSuggestion[]) => void;
   onSelect: (id: string) => void;
   onError: (m: string) => void;
+  onSessionExpired: () => void;
   onBack: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -389,6 +368,7 @@ function PickStep({
     try {
       onResearch(await searchImdb(query));
     } catch (e) {
+      if (e instanceof SessionExpiredError) return onSessionExpired();
       onError(errorMessage(e));
     } finally {
       setBusy(false);
@@ -430,14 +410,14 @@ function PickStep({
 }
 
 function ReviewStep({
-  token,
+  signedIn,
   row,
   onCommitted,
   onError,
   onBack,
   onSessionExpired,
 }: {
-  token: string;
+  signedIn: boolean;
   row: string;
   onCommitted: (row: string, result: CommitResult) => void;
   onError: (m: string) => void;
@@ -445,13 +425,12 @@ function ReviewStep({
   onSessionExpired: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const authed = Boolean(token);
 
   const doCommit = async () => {
     setBusy(true);
     onError("");
     try {
-      const result = await commit(token, row);
+      const result = await commit(row);
       onCommitted(row, result);
     } catch (e) {
       if (e instanceof SessionExpiredError) {
@@ -470,12 +449,12 @@ function ReviewStep({
     <section className="step">
       <p>New row to commit:</p>
       <pre className="row">{row}</pre>
-      {!authed && <p className="error">Sign in is required to commit. Auth is bypassed for local dev only.</p>}
+      {!signedIn && <p className="error">Sign in is required to commit. Auth is bypassed for local dev only.</p>}
       <div className="actions">
         <button type="button" className="secondary" onClick={onBack}>
           ← Back
         </button>
-        <button type="button" onClick={doCommit} disabled={busy || !authed}>
+        <button type="button" onClick={doCommit} disabled={busy || !signedIn}>
           {busy ? "Committing…" : "✅ Commit to theatres.csv"}
         </button>
       </div>
