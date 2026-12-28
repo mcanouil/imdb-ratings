@@ -23,3 +23,15 @@ export async function fetchOrThrow(input: RequestInfo | URL, init?: RequestInit)
     throw e;
   }
 }
+
+/**
+ * True only when `value` parses as an `https:` URL. Used to reject other
+ * schemes (for example `javascript:`) before a value becomes a link target.
+ */
+export function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
