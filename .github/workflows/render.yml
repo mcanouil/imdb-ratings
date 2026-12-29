@@ -49,14 +49,14 @@ jobs:
 
       - name: Get the token
         id: token
-        uses: mcanouil/release-actions/token@a4dcdc3631e588263cfcb88a69f083885e295a5c # v1.8.0
+        uses: mcanouil/release-actions/token@982cde37b7445f7da369a76ea8c2fba38b1c87ea # v1.8.1
         with:
           app-id: ${{ vars.APP_ID }}
           app-key: ${{ secrets.APP_KEY }}
           require-app: true
 
       - name: Land the figures
-        uses: mcanouil/release-actions/land@a4dcdc3631e588263cfcb88a69f083885e295a5c # v1.8.0
+        uses: mcanouil/release-actions/land@982cde37b7445f7da369a76ea8c2fba38b1c87ea # v1.8.1
         with:
           mode: pull-request
           files: media
